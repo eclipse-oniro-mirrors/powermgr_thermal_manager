@@ -29,26 +29,35 @@ CjThermalLevelCallback::~CjThermalLevelCallback()
 void CjThermalLevelCallback::UpdateCallback(int64_t id)
 {
     auto callback = reinterpret_cast<void(*)(int32_t)>(id);
-    callbackFunc_ = CJLambda::Create(callback);
+    auto callbackFunc = CJLambda::Create(callback);
+    std::lock_guard<std::mutex> lock(callbackMutex_);
+    callbackFunc_ = std::move(callbackFunc);
 }
 
 void CjThermalLevelCallback::ReleaseCallback()
 {
+    std::lock_guard<std::mutex> lock(callbackMutex_);
     callbackFunc_ = nullptr;
 }
 
 bool CjThermalLevelCallback::OnThermalLevelChanged(ThermalLevel level)
 {
-    if (callbackFunc_) {
-        callbackFunc_(static_cast<int32_t>(level));
+    std::function<void(int32_t)> callbackFunc;
+    {
+        std::lock_guard<std::mutex> lock(callbackMutex_);
+        callbackFunc = callbackFunc_;
     }
+    if (callbackFunc == nullptr) {
+        return true;
+    }
+    callbackFunc(static_cast<int32_t>(level));
     return true;
 }
 
 
-CjThermalManager& CjThermalManager::GetThreadLocalInstance()
+CjThermalManager& CjThermalManager::GetInstance()
 {
-    thread_local CjThermalManager thermalMgr;
+    static CjThermalManager thermalMgr;
     return thermalMgr;
 }
 
@@ -60,14 +69,18 @@ int32_t CjThermalManager::GetThermalLevel()
 
 void CjThermalManager::SubscribeThermalLevel(int64_t id)
 {
+    std::lock_guard<std::mutex> lock(callbackOpMutex_);
     thermalLevelCallback_->UpdateCallback(id);
     thermalMgrClient_.SubscribeThermalLevelCallback(thermalLevelCallback_);
 }
 
 void CjThermalManager::UnSubscribeThermalLevel(int64_t id)
 {
-    thermalLevelCallback_->ReleaseCallback();
-    thermalMgrClient_.UnSubscribeThermalLevelCallback(thermalLevelCallback_);
+    {
+        std::lock_guard<std::mutex> lock(callbackOpMutex_);
+        thermalLevelCallback_->ReleaseCallback();
+        thermalMgrClient_.UnSubscribeThermalLevelCallback(thermalLevelCallback_);
+    }
     if (id != 0) {
         auto callback = reinterpret_cast<void(*)()>(id);
         CJLambda::Create(callback)();

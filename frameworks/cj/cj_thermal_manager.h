@@ -33,12 +33,13 @@ public:
     bool OnThermalLevelChanged(ThermalLevel level) override;
 
 private:
+    std::mutex callbackMutex_;
     std::function<void(int32_t)> callbackFunc_ {nullptr};
 };
 
 class CjThermalManager {
 public:
-    static CjThermalManager& GetThreadLocalInstance();
+    static CjThermalManager& GetInstance();
     void SubscribeThermalLevel(int64_t id);
     void UnSubscribeThermalLevel(int64_t id);
     int32_t GetThermalLevel();
@@ -48,6 +49,7 @@ private:
     virtual ~CjThermalManager() = default;
     ThermalMgrClient& thermalMgrClient_ = ThermalMgrClient::GetInstance();
     sptr<CjThermalLevelCallback> thermalLevelCallback_ = new CjThermalLevelCallback();
+    std::mutex callbackOpMutex_;
 };
 } // PowerMgr
 } // OHOS

@@ -24,15 +24,15 @@ namespace PowerMgr {
 extern "C" {
 FFI_EXPORT int32_t FfiOHOSThermalGetLevel()
 {
-    return CjThermalManager::GetThreadLocalInstance().GetThermalLevel();
+    return CjThermalManager::GetInstance().GetThermalLevel();
 }
 FFI_EXPORT void FfiOHOSRegisterThermalLevelCallback(int64_t id)
 {
-    CjThermalManager::GetThreadLocalInstance().SubscribeThermalLevel(id);
+    CjThermalManager::GetInstance().SubscribeThermalLevel(id);
 }
 FFI_EXPORT void FfiOHOSUnregisterThermalLevelCallback(int64_t id)
 {
-    CjThermalManager::GetThreadLocalInstance().UnSubscribeThermalLevel(id);
+    CjThermalManager::GetInstance().UnSubscribeThermalLevel(id);
 }
 }
 } // PowerMgr
