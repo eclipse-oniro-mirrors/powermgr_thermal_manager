@@ -93,9 +93,9 @@ POL --> CLUSTER
 | application/protector | 独立进程源码：thermal_kernel_service、thermal_sensor_provider（epoll 轮询）、thermal_sensor_provision（sysfs 扫描）、thermal_kernel_policy、cpu/current/voltage 动作、thermal_kernel_config.xml |
 | application/init | thermal_protector.rc + thermal_protector.cfg（init 拉起配置） |
 | utils/native | 跨仓共享工具：constants.h、thermal_log.h、thermal_hisysevent.h、thermal_mgr_errors.h、thermal_xcollie.h、file_operation.h、string_operation.h |
-| test/ | common/ + fuzztest/（16 个）+ resource/system_test + systemtest + unittest（含 mock/、mock_action/） |
+| test/ | common/ + fuzztest/（15 个）+ resource/system_test + systemtest + unittest（含 mock/、mock_action/） |
 
-构建元数据：bundle.json（syscap SystemCapability.PowerManager.ThermalManager，features 仅 thermal_manager_audio_framework_enable）；thermalmgr.gni（1 个 declare_args 开关 + 6 个 part 存在性检查：hiviewdfx_hisysevent、netmanager_base、audio_framework、display_manager、customization_config_policy、hiviewdfx_api_metrics）；thermalmgr.yaml（HiSysEvent 域 THERMAL，4 事件）。
+构建元数据：bundle.json（syscap SystemCapability.PowerManager.ThermalManager，features 2 个：thermal_manager_audio_framework_enable、thermal_manager_enable_thermal_level_fix_cool）；thermalmgr.gni（2 个 declare_args 开关 + 6 个 part 存在性检查：hiviewdfx_hisysevent、netmanager_base、audio_framework、display_manager、customization_config_policy、hiviewdfx_api_metrics）；thermalmgr.yaml（HiSysEvent 域 THERMAL，4 事件）。
 
 ## 关键数据结构
 
