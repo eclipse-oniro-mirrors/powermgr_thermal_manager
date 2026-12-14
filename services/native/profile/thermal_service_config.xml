@@ -63,10 +63,24 @@
 
     <action>
         <item name="airplane"/>
-        <item name="cpu_big"/>
-        <item name="cpu_med"/>
-        <item name="cpu_lit"/>
-        <item name="gpu"/>
+        <!-- Frequency caps go through the SR-08 single exit. The `protocol` attribute selects the
+             action CLASS (thermal_action_manager.cpp: a non-empty item->protocol is passed to
+             ThermalActionFactory::Create as the class), while `name` stays the policy binding key,
+             so <cpu_big>/<gpu> under <policy> still resolve to these items. param = resId|fallback,
+             parsed by ActionSocPerfResource::InitParams (RESID_IDX=0, FALLBACK_IDX=1). Ids and
+             fallbacks come from /vendor/etc/soc_perf/socperf_resource_config.xml on this board:
+               1001 = policy0 max (2184000), 1401 = policy4 max (2301000),
+               1701 = policy7 max (2704000), 2001 = gpu max (850000000 Hz).
+             Routing through socperf_resource is required: ActionCpuBig/ActionGpu ignore param and
+             use the constants.h tags (LIM_CPU_BIG_ID=1005, LIM_CPU_MED_ID=1003, LIM_GPU_ID=1021),
+             none of which exist in this board's socperf table, so those caps were silently
+             dropped. Only ActionSocPerfResource calls PerfCapArbiter::SetCap.
+             Units: CPU policy values are kHz (same unit as the socperf CPU nodes); GPU policy
+             values are Hz, because socperf resource 2001 measures Hz. -->
+        <item name="cpu_big" protocol="socperf_resource" param="1701|2704000"/>
+        <item name="cpu_med" protocol="socperf_resource" param="1401|2301000"/>
+        <item name="cpu_lit" protocol="socperf_resource" param="1001|2184000"/>
+        <item name="gpu" protocol="socperf_resource" param="2001|850000000"/>
         <item name="boost" event="1"/>
         <item name="isolate" event="1"/>
         <item name="lcd"/>
@@ -97,8 +111,8 @@
             <process_ctrl>3</process_ctrl>
             <cpu_big scene="cam" charge="1">1991800</cpu_big>
             <cpu_big scene="cam" charge="0">1991600</cpu_big>
-            <gpu screen="0">524288</gpu>
-            <gpu screen="1">512000</gpu>
+            <gpu screen="0">512000000</gpu>
+            <gpu screen="1">512000000</gpu>
             <thermallevel>1</thermallevel>
             <current_sc>1800</current_sc>
             <current_sc scene="cam">1200</current_sc>
@@ -121,8 +135,8 @@
             <process_ctrl>2</process_ctrl>
             <cpu_big scene="cam" charge="1">1990800</cpu_big>
             <cpu_big scene="cam" charge="0">1990600</cpu_big>
-            <gpu screen="0">499712</gpu>
-            <gpu screen="1">487424</gpu>
+            <gpu screen="0">512000000</gpu>
+            <gpu screen="1">384000000</gpu>
             <thermallevel>2</thermallevel>
             <current_sc>1500</current_sc>
             <current_sc scene="cam">1000</current_sc>
@@ -144,8 +158,8 @@
             <process_ctrl>1</process_ctrl>
             <cpu_big scene="cam" charge="1">1989800</cpu_big>
             <cpu_big scene="cam" charge="0">1989600</cpu_big>
-            <gpu screen="0">475136</gpu>
-            <gpu screen="1">462848</gpu>
+            <gpu screen="0">384000000</gpu>
+            <gpu screen="1">384000000</gpu>
             <thermallevel>3</thermallevel>
             <current_sc>1300</current_sc>
             <current_sc scene="cam">800</current_sc>
@@ -202,4 +216,59 @@
         <charging>1</charging> <!-- battery is charging -->
         <current>1000</current> <!-- battery charging current is equal or more than 1000mA -->
     </idle>
+    <!-- Power/thermal linkage: verification profile -->
+    <linkage enable="1"
+             lease_ms="60000"
+             renew_ms="30000"
+             cooldown_ms="5000"
+             snapshot_path="/data/service/el0/thermal/linkage_snapshot"
+             charge_protocol="thermal_linkage">
+        <charge_limit level="2" current="1500" voltage="4000"/>
+        <charge_limit level="3" current="1000" voltage="3000"/>
+        <mode_offset mode="601" offset="-3000"/>
+        <mode_offset mode="602" offset="3000"/>
+        <!-- SR-08: single frequency-cap exit. Resource ids come from the board socperf config
+             (/vendor/etc/soc_perf/socperf_resource_config.xml):
+               1001 = policy0 max_freq, 1401 = policy4 max_freq,
+               1701 = policy7 max_freq, 2001 = gpu max_freq.
+             fallback = the resource's unrestricted top value, used when no demand is active. -->
+        <perf_cap>
+            <cpu_big res_id="1701" fallback="2704000"/>
+            <cpu_med res_id="1401" fallback="2301000"/>
+            <cpu_lit res_id="1001" fallback="2184000"/>
+            <gpu res_id="2001" fallback="850000000"/>
+        </perf_cap>
+    </linkage>
+
+    <!-- dayu600 硬件无风扇：无 fan 热区、无 hwmon、pwm 仅为 sim 普通文件、HDI actual 节点 path 为空。
+         故此处保持 enable="0"，风扇执行器不参与仲裁；曲线仅作带风扇机型模板保留。 -->
+    <fan_control enable="0"
+                 owner="user"
+                 start_duty="20"
+                 up_lead="3000"
+                 charge_up_lead="5000"
+                 down_hyst="5000"
+                 step_interval="1000"
+                 verify_delay="3000"
+                 stall_ratio="60"
+                 max_level="5"
+                 powersave_max_level="3"
+                 extreme_max_level="2"
+                 suspend_keep_temp="45000"
+                 suspend_min_pwm="-1">
+        <curve level="0" duty="0"/>
+        <curve level="1" duty="25"/>
+        <curve level="2" duty="40"/>
+        <curve level="3" duty="55"/>
+        <curve level="4" duty="70"/>
+        <curve level="5" duty="100"/>
+        <!-- Calibrated to the thermal policy level boundaries, so the drop condition
+             "temp <= threshold(fanLevel) - down_hyst" is reachable inside the fan's own band.
+             Without these the code falls back to DEFAULT_THRESHOLD, which must stay in sync. -->
+        <threshold level="1" temp="37000"/>
+        <threshold level="2" temp="42000"/>
+        <threshold level="3" temp="46000"/>
+        <threshold level="4" temp="48000"/>
+        <threshold level="5" temp="52000"/>
+    </fan_control>
 </thermal>

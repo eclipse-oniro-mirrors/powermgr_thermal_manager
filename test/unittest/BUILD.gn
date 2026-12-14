@@ -42,6 +42,16 @@ config("module_application_config") {
   ]
 }
 
+config("module_linkage_config") {
+  visibility = [ ":*" ]
+  include_dirs = [
+    "include",
+    "${utils_path}/native/include",
+    "${thermal_manager_path}/services/native/include/power_linkage",
+    "${thermal_inner_api}/native/include",
+  ]
+}
+
 deps_ex = [
   "ability_base:base",
   "ability_base:want",
@@ -1261,6 +1271,52 @@ ohos_unittest("ThermalHookMgrTest") {
   external_deps = deps_ex
 }
 
+# Linkage pure logic tests. The modules below carry no service dependency, so they are compiled
+# straight into the test binary the same way ThermalApplicationTest compiles the protector sources.
+# That keeps the arbitration invariants testable without pulling in the whole thermal SA.
+# linkage_config.cpp only needs libxml2 (already in deps_ex) for its parser; the SR-07 offset clamp
+# tested here is pure. The remaining linkage modules need HDI or the SA itself and are covered by
+# the service level tests instead.
+if (thermal_manager_power_linkage_enable) {
+  ohos_unittest("ThermalLinkageTest") {
+    sanitize = {
+      cfi = true
+      cfi_cross_dso = true
+      debug = false
+    }
+
+    module_out_path = module_output_path
+
+    sources = [
+      "${thermal_manager_path}/services/native/src/power_linkage/anti_loop_guard.cpp",
+      "${thermal_manager_path}/services/native/src/power_linkage/arbiter_core.cpp",
+      "${thermal_manager_path}/services/native/src/power_linkage/charge_arbiter.cpp",
+      "${thermal_manager_path}/services/native/src/power_linkage/fan_speed_arbiter.cpp",
+      "${thermal_manager_path}/services/native/src/power_linkage/perf_cap_arbiter.cpp",
+      "${thermal_manager_path}/services/native/src/power_linkage/linkage_claim_registry.cpp",
+      "${thermal_manager_path}/services/native/src/power_linkage/linkage_config.cpp",
+      "${thermal_manager_path}/services/native/src/power_linkage/linkage_event_hub.cpp",
+      "${thermal_manager_path}/services/native/src/power_linkage/linkage_types.cpp",
+      "${thermal_manager_path}/services/native/src/power_linkage/linkage_validator.cpp",
+      "src/linkage_core_test.cpp",
+    ]
+
+    configs = [
+      "${utils_path}:utils_config",
+      ":module_linkage_config",
+      "${utils_path}:coverage_flags",
+    ]
+
+    deps = [ "${utils_path}:thermal_utils" ]
+
+    external_deps = deps_ex
+    defines += [
+      "THERMAL_GTEST",
+      "THERMAL_POWER_LINKAGE_ENABLE",
+    ]
+  }
+}
+
 group("unittest") {
   testonly = true
   deps = [
@@ -1292,4 +1348,7 @@ group("unittest") {
     ":ThermalUtilsTest",
     ":ThermalHookMgrTest",
   ]
+  if (thermal_manager_power_linkage_enable) {
+    deps += [ ":ThermalLinkageTest" ]
+  }
 }

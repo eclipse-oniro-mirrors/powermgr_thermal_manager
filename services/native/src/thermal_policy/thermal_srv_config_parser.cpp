@@ -21,6 +21,11 @@
 #include "thermal_service.h"
 #include "string_ex.h"
 
+#ifdef THERMAL_POWER_LINKAGE_ENABLE
+#include "linkage_config.h"
+#include "linkage_manager.h"
+#endif
+
 namespace OHOS {
 namespace PowerMgr {
 namespace {
@@ -116,6 +121,19 @@ bool ThermalSrvConfigParser::ParseRootNode(const xmlNodePtr& node)
         ret = ParseFanNode(node);
     } else if (!xmlStrcmp(node->name, BAD_CAST"comment")) {
         ret = true;
+#ifdef THERMAL_POWER_LINKAGE_ENABLE
+    } else if (!xmlStrcmp(node->name, BAD_CAST"linkage")) {
+        // Independent fault tolerance (design doc table 53). ParseXmlFile propagates a false return
+        // up to Init, which then skips Publish and takes down the OTHER system abilities living in
+        // this process (power, battery, display). A linkage config problem must never be able to do
+        // that, so this parser always returns true and reports failure through config.valid /
+        // config.enable instead.
+        ret = LinkageConfigParser::ParseLinkageNode(node, LinkageManager::GetInstance().GetMutableConfig());
+    } else if (!xmlStrcmp(node->name, BAD_CAST"fan_control")) {
+        // A fan_control parse failure MUST close the fan feature, never default it to on: writing a
+        // node the kernel thermal governor already owns would fight the in-kernel control loop.
+        ret = LinkageConfigParser::ParseFanControlNode(node, LinkageManager::GetInstance().GetMutableConfig());
+#endif
     } else {
         THERMAL_HILOGE(COMP_SVC, "unknown root node %{public}s",
             reinterpret_cast<const char*>(node->name));

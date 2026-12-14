@@ -39,6 +39,9 @@ private:
     uint32_t fallbackValue_ {0};
     uint32_t lastValue_ {0};
     std::vector<uint32_t> valueList_;
+    // SR-08: per-instance demand channel id (0 when linkage is off). Two action instances aimed at
+    // the same resId must merge by strictness, not overwrite each other (AR-23).
+    uint64_t capChannel_ {0};
 };
 } // namespace PowerMgr
 } // namespace OHOS

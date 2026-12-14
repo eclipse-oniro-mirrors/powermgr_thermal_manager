@@ -19,6 +19,7 @@ config("thermalsrv_public_config") {
     "native/include/thermal_action",
     "native/include/thermal_observer",
     "native/include/thermal_policy",
+    "native/include/power_linkage",
     "native/include/thermal_observer/state_machine",
     "native/include/thermal_action/action",
     "native/include/thermal_action/action/action_soc",
@@ -84,6 +85,30 @@ ohos_shared_library("thermalservice") {
     "native/src/thermal_policy/thermal_srv_config_parser.cpp",
     "native/src/thermal_service.cpp",
   ]
+
+  if (thermal_manager_power_linkage_enable) {
+    # Thermal / power management linkage. Gated so that with the switch off none of these sources
+    # are compiled, no new config node is recognised and no power callback is registered: the
+    # resulting behaviour is identical to the current version. No new external_deps are needed,
+    # powermgr_client / power_ffrt / libxml2 / libbattery_proxy_2.0 are already listed below.
+    sources += [
+      "native/src/power_linkage/anti_loop_guard.cpp",
+      "native/src/power_linkage/arbiter_core.cpp",
+      "native/src/power_linkage/charge_arbiter.cpp",
+      "native/src/power_linkage/fan_speed_arbiter.cpp",
+      "native/src/power_linkage/fan_hdi_writer.cpp",
+      "native/src/power_linkage/perf_cap_arbiter.cpp",
+      "native/src/power_linkage/linkage_claim_registry.cpp",
+      "native/src/power_linkage/linkage_config.cpp",
+      "native/src/power_linkage/linkage_event_hub.cpp",
+      "native/src/power_linkage/linkage_event_subscriber.cpp",
+      "native/src/power_linkage/linkage_manager.cpp",
+      "native/src/power_linkage/linkage_state_store.cpp",
+      "native/src/power_linkage/linkage_types.cpp",
+      "native/src/power_linkage/linkage_validator.cpp",
+      "native/src/power_linkage/linkage_worker.cpp",
+    ]
+  }
 
   configs = [
     "${utils_path}:utils_config",

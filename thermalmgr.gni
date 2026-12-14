@@ -16,8 +16,16 @@ import("//build/ohos.gni")
 declare_args() {
   thermal_manager_audio_framework_enable = false
   thermal_manager_enable_thermal_level_fix_cool = false
+
+  # Thermal / power management linkage. Off by default: with the switch off none of the
+  # power_linkage sources are compiled, no new config node is recognised and no callback is
+  # registered, so behaviour is identical to the current version.
+  thermal_manager_power_linkage_enable = false
 }
 defines = []
+if (thermal_manager_power_linkage_enable) {
+  defines += [ "THERMAL_POWER_LINKAGE_ENABLE" ]
+}
 if (!defined(global_parts_info) ||
     defined(global_parts_info.hiviewdfx_hisysevent)) {
   has_hiviewdfx_hisysevent_part = true

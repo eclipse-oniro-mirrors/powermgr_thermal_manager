@@ -21,6 +21,9 @@
 #include "thermal_common.h"
 #include "thermal_service.h"
 #include "action_popup.h"
+#ifdef THERMAL_POWER_LINKAGE_ENABLE
+#include "linkage_manager.h"
+#endif
 
 namespace OHOS {
 namespace PowerMgr {
@@ -37,6 +40,23 @@ constexpr const char* ARGS_TEMP_REPORT = "-st";
 constexpr const char* ARGS_STOP_TEMP_FLAG = "0";
 constexpr const char* ARGS_TEMP_EMULATION = "-te";
 constexpr int32_t TEMP_EMUL_PARAM_NUM = 2;
+
+#ifdef THERMAL_POWER_LINKAGE_ENABLE
+// The five linkage options are handled BEFORE DumpPolicy on purpose. DumpPolicy returns false
+// immediately when sim_tz is absent, which is the case on every user build, so handling them inside
+// it would make them silently unusable exactly where they are needed most. DumpPolicy also breaks
+// out of its arg loop on the first unknown option, so it could never reach them anyway.
+bool DumpLinkage(const std::vector<std::string>& args, std::string& result)
+{
+    bool handled = false;
+    for (const auto& arg : args) {
+        if (LinkageManager::GetInstance().Dump(arg, result)) {
+            handled = true;
+        }
+    }
+    return handled;
+}
+#endif
 }
 
 bool ThermalMgrDumper::Dump(const std::vector<std::string>& args, std::string& result)
@@ -59,6 +79,13 @@ bool ThermalMgrDumper::Dump(const std::vector<std::string>& args, std::string& r
     } else if (args[0] == ARGS_THERMALINFO) {
         ShowThermalZoneInfo(result);
     } else {
+#ifdef THERMAL_POWER_LINKAGE_ENABLE
+        // A linkage dump is a distinct mode: mixing linkage and policy options in one command is not
+        // supported, the linkage options win.
+        if (DumpLinkage(args, result)) {
+            return true;
+        }
+#endif
         return DumpPolicy(args, result, tms);
     }
     return true;
@@ -166,6 +193,15 @@ void ThermalMgrDumper::ShowUsage(std::string& result)
         .append("    -a: show thermal action data.\n")
         .append("    -p: show thermal policy data.\n")
         .append("    -i: show thermal charging idle state data.\n");
+#ifdef THERMAL_POWER_LINKAGE_ENABLE
+    result.append("  thermal/power linkage:\n")
+        .append("    -lp: show linkage overview (config, queue, callbacks).\n")
+        .append("    -ls: show linkage state.\n")
+        .append("    -lt: show linkage thermal detail (cluster levels, sensors).\n")
+        .append("    -lk: show linkage claims and arbitration.\n")
+        .append("    -lf: show linkage fan configuration.\n")
+        .append("    -lc: show linkage frequency cap arbitration.\n");
+#endif
 }
 } // namespace PowerMgr
 } // namespace OHOS

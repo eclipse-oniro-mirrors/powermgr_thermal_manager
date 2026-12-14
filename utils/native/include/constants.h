@@ -85,6 +85,10 @@ namespace PowerMgr {
     constexpr float FALLBACK_VALUE_FLOAT = 1.0f;
     constexpr uint32_t FALLBACK_VALUE_UINT_ZERO = 0;
     constexpr uint32_t FALLBACK_VALUE_UINT_SOC = static_cast<uint32_t>(INT_MAX);
+    // "not intervene" for charger/voltage channels: 0 is interpreted by the driver as cut-off charging,
+    // so revoking a thermal claim must express -1 instead. SOC channel keeps INT_MAX (means unlimited
+    // on socperf side) and float ratio actions keep 1.0f, see design doc 4.10.4.
+    constexpr uint32_t FALLBACK_VALUE_UINT_NOT_INTERVENE = static_cast<uint32_t>(-1);
 
     // floating-point precision
     constexpr float FLOAT_ACCURACY = 0.001f;
@@ -99,6 +103,12 @@ namespace PowerMgr {
     constexpr int32_t LIM_CPU_BIG4_ID = 1106;
     constexpr int32_t LIM_CPU_MED_ID = 1003;
     constexpr int32_t LIM_CPU_LIT_ID = 1001;
+    // Board socperf resource id for GPU max_freq. NOTE: kept at the upstream value 1021 on
+    // purpose. Pointing it at the real 2001 while ActionGpu still sends policy values in kHz
+    // (e.g. 475136) would submit a 475136 Hz cap to a node measured in Hz; socperf rejects
+    // out-of-list values today, but any future policy edit with a legal-looking number would
+    // silently clamp the GPU. The unit conversion belongs in ActionGpu together with its
+    // perf_cap wiring, not in this constant.
     constexpr int32_t LIM_GPU_ID = 1021;
 } // namespace PowerMgr
 } // namespace OHOS
