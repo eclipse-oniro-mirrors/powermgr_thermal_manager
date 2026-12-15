@@ -19,18 +19,14 @@
 
 #include "constants.h"
 #include "fan_fault_detect.h"
+#include "linkage_worker_io.h"
 #include "thermal_hisysevent.h"
 #include "thermal_log.h"
 #include "thermal_mgr_errors.h"
-#include "thermal_service.h"
-#include "thermal_srv_sensor_info.h"
 
 namespace OHOS {
 namespace PowerMgr {
 namespace {
-// The protection relevant sensors. A spike on any of them is handled the same way.
-const SensorType PROTECTION_SENSORS[] = {SensorType::SOC, SensorType::BATTERY, SensorType::SHELL};
-
 std::string ChargeProtocolOf(const LinkageConfig* config)
 {
     return (config != nullptr) ? config->chargeProtocol : std::string();
@@ -214,10 +210,7 @@ void LinkageWorker::HandlePowerMode(const LinkageEvent& event)
     // SR-07 IR-04: apply the new mode's threshold offset immediately (<=300ms) rather than waiting
     // for the next temperature sample. ReevaluatePolicyForModeChange locks ThermalService::mutex_,
     // serializing with the sensor report path; it only re-runs the normal policy cycle.
-    auto tms = ThermalService::GetInstance();
-    if (tms != nullptr) {
-        tms->ReevaluatePolicyForModeChange();
-    }
+    LinkageWorkerIo::ReevaluatePolicy();
     // This batch never answers a mode change with another mode change, so the reverse trigger
     // forbidden by AR-04 cannot happen. PowerModeModule::EnableMode silently drops re-entrant calls
     // (started_ guard), which is why a cooldown alone would not be enough if SR-12 later adds
@@ -299,28 +292,7 @@ void LinkageWorker::HandlePowerRemoved(const LinkageEvent& event)
 
 bool LinkageWorker::ReadClusterLevels(std::vector<uint32_t>& out, uint32_t& maxLevel) const
 {
-    out.clear();
-    maxLevel = LINKAGE_LEVEL_HOT;
-    auto tms = ThermalService::GetInstance();
-    if (tms == nullptr) {
-        return false;
-    }
-    auto policy = tms->GetPolicy();
-    if (policy == nullptr) {
-        return false;
-    }
-    const std::map<std::string, uint32_t> levels = policy->GetClusterLevelMap();
-    if (levels.empty()) {
-        return false;
-    }
-    uint32_t maxValue = LINKAGE_LEVEL_MIN;
-    for (const auto& item : levels) {
-        const uint32_t normalized = LinkageValidator::NormalizeLevel(static_cast<int32_t>(item.second));
-        out.push_back(normalized);
-        maxValue = std::max(maxValue, normalized);
-    }
-    maxLevel = maxValue;
-    return true;
+    return LinkageWorkerIo::ReadClusterLevels(out, maxLevel);
 }
 
 uint32_t LinkageWorker::ReadPolicyLevel() const
@@ -336,37 +308,12 @@ uint32_t LinkageWorker::ReadPolicyLevel() const
 
 size_t LinkageWorker::ReadSensorTemps(std::map<std::string, int32_t>& out) const
 {
-    out.clear();
-    auto tms = ThermalService::GetInstance();
-    if (tms == nullptr) {
-        return 0;
-    }
-    auto observer = tms->GetObserver();
-    if (observer == nullptr) {
-        return 0;
-    }
-    size_t valid = 0;
-    for (const SensorType type : PROTECTION_SENSORS) {
-        ThermalSrvSensorInfo info;
-        // The bool is the whole point: GetTemp() discards it and returns INVALID_TEMP for a missing
-        // sensor, which would be indistinguishable from a real temperature swing.
-        if (!observer->GetThermalSrvSensorInfo(type, info)) {
-            continue;
-        }
-        const int32_t temp = info.GetTemp();
-        if (temp == INVALID_TEMP) {
-            continue;
-        }
-        out[info.GetType()] = temp;
-        valid++;
-    }
-    return valid;
+    return LinkageWorkerIo::ReadSensorTemps(out);
 }
 
 bool LinkageWorker::TryMeasuredRecompute()
 {
-    auto tms = ThermalService::GetInstance();
-    if (tms == nullptr || !tms->IsServiceReady()) {
+    if (!LinkageWorkerIo::PollThermalInfo()) {
         return false;
     }
     // Reuse the existing pull entry point. It reads the HDI thermal zones and feeds
@@ -374,9 +321,6 @@ bool LinkageWorker::TryMeasuredRecompute()
     // ThermalPolicy::OnSensorInfoReported synchronously, so level arbitration stays inside
     // ThermalPolicy and actions stay inside ThermalActionManager. This class never computes a
     // level itself and never writes an action node.
-    if (tms->GetThermalInfo() != ERR_OK) {
-        return false;
-    }
     std::map<std::string, int32_t> temps;
     if (ReadSensorTemps(temps) == 0) {
         // GetThermalInfo can return ERR_OK without recomputing anything: HandleThermalCallbackEvent
@@ -575,11 +519,7 @@ void LinkageWorker::ProcessSpikeRecheck(int64_t now)
             return;
         }
     }
-    auto tms = ThermalService::GetInstance();
-    bool pulled = false;
-    if (tms != nullptr && tms->IsServiceReady()) {
-        pulled = (tms->GetThermalInfo() == ERR_OK);
-    }
+    const bool pulled = LinkageWorkerIo::PollThermalInfo();
     std::map<std::string, int32_t> temps;
     const size_t valid = pulled ? ReadSensorTemps(temps) : 0;
     const uint32_t level = ReadPolicyLevel();

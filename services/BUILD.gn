@@ -107,6 +107,7 @@ ohos_shared_library("thermalservice") {
       "native/src/power_linkage/linkage_types.cpp",
       "native/src/power_linkage/linkage_validator.cpp",
       "native/src/power_linkage/linkage_worker.cpp",
+      "native/src/power_linkage/linkage_worker_io.cpp",
     ]
   }
 
