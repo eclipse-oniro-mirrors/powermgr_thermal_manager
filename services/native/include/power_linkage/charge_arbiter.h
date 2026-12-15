@@ -65,6 +65,8 @@ public:
     // The one and only hardware write. Called from the asynchronous Submit stage, never from
     // Decide and never from a synchronous sleep callback. Returns ERR_OK when nothing had to be
     // written because no effective value changed (unchanged keys are only renewed).
+    // Internally serialized across every caller: legacy action paths and LinkageWorker all submit
+    // through the same singleton, and an older target must never land after a newer one.
     int32_t Submit();
 
     void Dump(std::string& result) const;
@@ -97,6 +99,13 @@ private:
 #endif
 
     mutable std::mutex mutex_;
+    // Serializes the whole Submit path (snapshot targets -> HDI write -> FinishSubmit) across all
+    // callers. The legacy ActionCharger/ActionVoltage paths call Submit() directly while the
+    // linkage worker calls it under LinkageWorker::submitMutex_; without this lock the two paths
+    // can interleave and a stale target that snapshotted old voltage/current can finish last,
+    // overwriting both submitted_ and the driver nodes. Lock order: submitMutex_ -> mutex_.
+    // mutex_ is released before the HDI IPC so claim registration stays non-blocking.
+    std::mutex submitMutex_;
     std::map<std::string, std::map<LinkageSource, ChannelRequest>> requests_;
     std::map<std::string, ChannelTarget> submitted_;
     int64_t submitCount_ = 0;

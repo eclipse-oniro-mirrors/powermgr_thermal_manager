@@ -108,6 +108,11 @@ private:
     // Single funnel for measured levels so the post-spike "rises only" window is always honoured.
     void CommitLevel(uint32_t level, int64_t now, uint64_t seq = 0,
         LinkageLevelSource source = LinkageLevelSource::MEASURED);
+    // A THERMAL_LEVEL fall refused by the cooldown gate (held in AntiLoopGuard) or by the
+    // post-spike rise-only window (held here) must still be applied when its window ends.
+    // Otherwise the stored level and charge claims stay stale at the hot value while the
+    // policy demands have already dropped.
+    void ProcessDeferredLevel(int64_t now);
     // The registry holds one claim per (resource, source), and the THERMAL_LINKAGE source carries
     // the P0 protection floor. Keeping the level driven claims on their own source means the
     // strictest value still wins (AR-23) while the P0 floor stays frozen when the worker is stuck
@@ -158,6 +163,7 @@ private:
         int64_t fallback {0};
         int64_t wakeupCost {0};
         int64_t spike {0};
+        int64_t deferred {0};
         int32_t lastFanDuty {-1};
         int64_t fanFault {0};
         bool pending {false};
@@ -215,6 +221,12 @@ private:
     int64_t spikeRecheckAtMs_ = 0;
     int64_t spikeRiseOnlyUntilMs_ = 0;
     int64_t spikeCount_ = 0;
+    // Deferred thermal level drop refused by the post-spike rise-only window. Worker thread only.
+    bool deferredLevelValid_ = false;
+    uint32_t deferredLevel_ = 0;
+    uint64_t deferredLevelSeq_ = 0;
+    int64_t deferredLevelDueAtMs_ = 0;
+    int64_t deferredLevelCount_ = 0;
 
     // SR-10 fan state: last duty registered as a FAN_DUTY claim (-1 = none), monotonic claim seq
     // and the count of fan fault events raised (AR-32).

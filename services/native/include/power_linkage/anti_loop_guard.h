@@ -39,6 +39,17 @@ public:
     // Gate for an inbound event. Returns true when the event may proceed.
     bool AllowEvent(const LinkageEvent& event);
 
+    // A THERMAL_LEVEL fall that landed inside the cooldown window is refused above, but it must
+    // not be lost: the stored level and charge claims would stay at the hot value while policy
+    // demands have already dropped. The guard keeps the latest refused fall and the worker
+    // commits it once the cooldown window ends. Returns true and clears the pending entry when
+    // the window has elapsed.
+    bool TakeDuePendingThermalLevel(int64_t now, uint32_t& level, uint64_t& seq);
+
+    // An accepted commit from any path supersedes an older refused fall (e.g. a rise or a
+    // measured recompute), so the pending downgrade must be discarded.
+    void ClearPendingThermalLevel();
+
     // Gate for a reverse action: THERMAL originating requests must not switch the power mode.
     // Returns false and fills reason when the reverse trigger is forbidden.
     bool AllowReverseModeSwitch(LinkageSource source, std::string& reason) const;
@@ -55,6 +66,17 @@ private:
         uint64_t lastSeq = 0;
         bool seqInitialized = false;
     };
+
+    // Latest THERMAL_LEVEL fall refused by the cooldown gate, per source. Collapsing repeated
+    // falls into one entry means the final level after the window matches the newest policy
+    // decision rather than replaying a burst.
+    struct PendingFall {
+        bool valid = false;
+        uint32_t level = 0;
+        uint64_t seq = 0;
+        int64_t dueAtMs = 0;
+    };
+    PendingFall pendingFall_[static_cast<size_t>(LinkageSource::SOURCE_COUNT)];
 
     // Last accepted level per source. A rise (or the first sample) bypasses the cooldown gate.
     uint32_t lastLevel_[static_cast<size_t>(LinkageSource::SOURCE_COUNT)] = {};

@@ -138,6 +138,13 @@ void ChargeArbiter::BuildTargetsLocked(std::map<std::string, ChannelTarget>& tar
 
 int32_t ChargeArbiter::Submit()
 {
+    // Serialize every caller, not only LinkageWorker. ActionCharger::ExecuteCurrentLimit and
+    // ActionVoltage::ExecuteVoltageLimit call Submit() directly from the policy thread, so a
+    // worker submit and a policy submit could otherwise snapshot different targets and the older
+    // HDI call could complete last, overwriting a newer relaxation with a stale limit.
+    // mutex_ is only held while snapshotting and accounting, never across the HDI IPC, so claim
+    // registration (SetCurrent/SetVoltage/Revoke) remains non-blocking.
+    std::lock_guard<std::mutex> submitLock(submitMutex_);
     std::map<std::string, ChannelTarget> targets;
     {
         std::lock_guard<std::mutex> lock(mutex_);
@@ -201,10 +208,11 @@ int32_t ChargeArbiter::SubmitViaBatteryHdi(const std::map<std::string, ChannelTa
         limits.push_back(voltageLimit);
     }
 
-    // The IPC happens outside the lock: Submit is the asynchronous stage and a synchronous HDI call
-    // must never block claim registration. The call has no enforced timeout (LINKAGE_IPC_TIMEOUT_MS
-    // is a budget target only); a hung call is caught by the worker heartbeat, which freezes P0/P1
-    // claim aging.
+    // The IPC happens outside mutex_ so claim registration (SetCurrent/SetVoltage/Revoke) never
+    // blocks. It stays inside Submit's submitMutex_ so two callers cannot have overlapping HDI
+    // writes; a newer submit therefore always starts after the previous write finished. The call
+    // has no enforced timeout (LINKAGE_IPC_TIMEOUT_MS is a budget target only); a hung call is
+    // caught by the worker heartbeat, which freezes P0/P1 claim aging.
     sptr<IBatteryInterface> batteryInterface = IBatteryInterface::Get();
     if (batteryInterface == nullptr) {
         std::lock_guard<std::mutex> lock(mutex_);

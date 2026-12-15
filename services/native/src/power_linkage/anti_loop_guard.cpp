@@ -70,8 +70,20 @@ bool AntiLoopGuard::AllowEvent(const LinkageEvent& event)
         levelInitialized_[sourceIndex] = true;
         if (!rising && gate.lastTriggerMs > 0 && (now - gate.lastTriggerMs) < LINKAGE_COOLDOWN_MS) {
             blockedByCooldown_++;
+            // Refuse the event now but remember the fall so the worker can commit it when the
+            // cooldown window ends. Dropping it outright leaves the stored level and charge
+            // claims stale at the hot value while the policy demands have already dropped.
+            PendingFall& pending = pendingFall_[sourceIndex];
+            if (!pending.valid || event.seq == 0 || event.seq >= pending.seq) {
+                pending.valid = true;
+                pending.level = level;
+                pending.seq = event.seq;
+                pending.dueAtMs = gate.lastTriggerMs + LINKAGE_COOLDOWN_MS;
+            }
             return false;
         }
+        // An accepted level (rise or allowed fall) supersedes any older refused fall.
+        pendingFall_[sourceIndex].valid = false;
     }
 
     gate.lastTriggerMs = now;
@@ -80,6 +92,38 @@ bool AntiLoopGuard::AllowEvent(const LinkageEvent& event)
         gate.seqInitialized = true;
     }
     return true;
+}
+
+bool AntiLoopGuard::TakeDuePendingThermalLevel(int64_t now, uint32_t& level, uint64_t& seq)
+{
+    std::lock_guard<std::mutex> lock(mutex_);
+    for (size_t s = 0; s < static_cast<size_t>(LinkageSource::SOURCE_COUNT); ++s) {
+        PendingFall& pending = pendingFall_[s];
+        if (!pending.valid || now < pending.dueAtMs) {
+            continue;
+        }
+        level = pending.level;
+        seq = pending.seq;
+        pending = PendingFall();
+        GateState& gate = gates_[s][static_cast<size_t>(LinkageEventType::THERMAL_LEVEL)];
+        gate.lastTriggerMs = now;
+        if (seq != 0) {
+            gate.lastSeq = seq;
+            gate.seqInitialized = true;
+        }
+        lastLevel_[s] = level;
+        levelInitialized_[s] = true;
+        return true;
+    }
+    return false;
+}
+
+void AntiLoopGuard::ClearPendingThermalLevel()
+{
+    std::lock_guard<std::mutex> lock(mutex_);
+    for (size_t s = 0; s < static_cast<size_t>(LinkageSource::SOURCE_COUNT); ++s) {
+        pendingFall_[s].valid = false;
+    }
 }
 
 bool AntiLoopGuard::AllowReverseModeSwitch(LinkageSource source, std::string& reason) const
@@ -138,6 +182,7 @@ void AntiLoopGuard::Reset()
     for (size_t s = 0; s < static_cast<size_t>(LinkageSource::SOURCE_COUNT); ++s) {
         lastLevel_[s] = 0;
         levelInitialized_[s] = false;
+        pendingFall_[s] = PendingFall();
         for (size_t t = 0; t < static_cast<size_t>(LinkageEventType::TYPE_COUNT); ++t) {
             gates_[s][t] = GateState();
         }
@@ -167,6 +212,11 @@ void AntiLoopGuard::Dump(std::string& result) const
             result.append("    ").append(LinkageEventTypeName(static_cast<LinkageEventType>(t)));
             result.append(" lastSeq=").append(std::to_string(gate.lastSeq));
             result.append(" lastTriggerMs=").append(std::to_string(gate.lastTriggerMs)).append("\n");
+        }
+        if (pendingFall_[s].valid) {
+            result.append("    THERMAL_LEVEL pendingFall level=")
+                .append(std::to_string(pendingFall_[s].level))
+                .append(" dueAtMs=").append(std::to_string(pendingFall_[s].dueAtMs)).append("\n");
         }
     }
 }

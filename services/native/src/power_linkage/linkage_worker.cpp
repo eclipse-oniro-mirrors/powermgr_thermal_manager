@@ -105,6 +105,7 @@ void LinkageWorker::Loop()
         // iteration, so the heartbeat keeps beating during the 3x500ms wakeup retry sequence.
         ProcessWakeupRetry(now);
         ProcessSpikeRecheck(now);
+        ProcessDeferredLevel(now);
         ProcessFan(now);
         ProcessPerfCaps(now);
         if (!running_.load()) {
@@ -526,6 +527,44 @@ void LinkageWorker::ProcessSpikeRecheck(int64_t now)
     CommitRecheckResult(temps, valid, level, ConfirmSpike(temps, valid));
 }
 
+void LinkageWorker::ProcessDeferredLevel(int64_t now)
+{
+    {
+        std::lock_guard<std::mutex> lock(mutex_);
+        if (spikePending_) {
+            // The spike episode owns the verdict until its recheck resolves; keep the fall pending.
+            return;
+        }
+    }
+    uint32_t level = 0;
+    uint64_t seq = 0;
+    bool due = guard_.TakeDuePendingThermalLevel(now, level, seq);
+    if (!due) {
+        std::lock_guard<std::mutex> lock(mutex_);
+        if (!deferredLevelValid_ || now < deferredLevelDueAtMs_) {
+            return;
+        }
+        level = deferredLevel_;
+        seq = deferredLevelSeq_;
+        deferredLevelValid_ = false;
+        deferredLevelDueAtMs_ = 0;
+    }
+    LinkageEvent event;
+    event.type = LinkageEventType::THERMAL_LEVEL;
+    event.source = LinkageSource::THERMAL;
+    event.intValue = static_cast<int32_t>(level);
+    event.seq = seq;
+    const int64_t startMs = LinkageNowMs();
+    HandleThermalLevel(event);
+    ArbitrateAndSubmit();
+    {
+        std::lock_guard<std::mutex> lock(mutex_);
+        deferredLevelCount_++;
+    }
+    AccountChainCost(event, startMs);
+    hub_.RecordTrace(event, "antiloop", "deferred level applied after window");
+}
+
 bool LinkageWorker::ConfirmSpike(const std::map<std::string, int32_t>& temps, size_t valid)
 {
     bool confirmed = false;
@@ -753,13 +792,27 @@ void LinkageWorker::CommitLevel(uint32_t level, int64_t now, uint64_t seq, Linka
         if (now < spikeRiseOnlyUntilMs_ && normalized < previous) {
             effective = previous;
             blocked = true;
+            // Remember the dropped level and apply it once the rise-only window ends. Keeping the
+            // original seq is unsafe here: RegisterChargeClaims(effective) below already consumes
+            // it, so let the deferred commit allocate a fresh worker-local sequence.
+            deferredLevelValid_ = true;
+            deferredLevel_ = normalized;
+            deferredLevelSeq_ = 0;
+            deferredLevelDueAtMs_ = spikeRiseOnlyUntilMs_;
+        } else {
+            // Any applied level supersedes older pending drops (both the cooldown-held one in the
+            // guard and the rise-only-held one here).
+            deferredLevelValid_ = false;
+            deferredLevelDueAtMs_ = 0;
         }
     }
     store_.UpdateLevel(effective, source);
     RegisterChargeClaims(effective, LinkagePriority::P0_THERMAL_PROTECT, seq);
     if (blocked) {
-        THERMAL_HILOGI(COMP_SVC, "linkage: drop to %{public}u ignored inside rise-only window, keep %{public}u",
+        THERMAL_HILOGI(COMP_SVC, "linkage: drop to %{public}u deferred until rise-only window ends, keep %{public}u",
             normalized, effective);
+    } else {
+        guard_.ClearPendingThermalLevel();
     }
 }
 
@@ -948,6 +1001,7 @@ void LinkageWorker::SnapshotCountersLocked(WorkerCounters& c) const
     c.fallback = wakeupFallbackCount_;
     c.wakeupCost = lastWakeupCostMs_;
     c.spike = spikeCount_;
+    c.deferred = deferredLevelCount_;
     c.lastFanDuty = lastFanDuty_;
     c.fanFault = fanFaultCount_;
     c.pending = wakeupPending_;
@@ -959,7 +1013,8 @@ void LinkageWorker::AppendEventCounters(std::string& result, const WorkerCounter
 {
     result.append("  handled=").append(std::to_string(c.handled));
     result.append(" dropped=").append(std::to_string(c.dropped));
-    result.append(" blocked=").append(std::to_string(c.blocked)).append("\n");
+    result.append(" blocked=").append(std::to_string(c.blocked));
+    result.append(" deferred=").append(std::to_string(c.deferred)).append("\n");
     result.append("  chainAlarm=").append(std::to_string(c.chainAlarm));
     result.append(" maxChainMs=").append(std::to_string(c.maxChain)).append("\n");
 }
