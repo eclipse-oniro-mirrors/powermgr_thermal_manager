@@ -244,6 +244,15 @@ napi_value ThermalManagerNapi::UnSubscribeThermalLevel(napi_env env, napi_callba
     napi_value argv[argc];
     NapiUtils::GetCallbackInfo(env, info, argc, argv);
 
+    // An optional parameter explicitly passed as undefined is treated as not passed.
+    if (argc == MAX_ARGC) {
+        napi_valuetype argType = napi_undefined;
+        napi_typeof(env, argv[ARG_0], &argType);
+        if (argType == napi_undefined) {
+            argc = ARG_0;
+        }
+    }
+
     THERMAL_RETURN_IF_WITH_RET(g_thermalLevelCallback == nullptr, nullptr);
     g_thermalLevelCallback->ReleaseCallback();
     g_thermalMgrClient.UnSubscribeThermalLevelCallback(g_thermalLevelCallback);
