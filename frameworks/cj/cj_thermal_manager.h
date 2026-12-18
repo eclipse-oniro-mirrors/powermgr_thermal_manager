@@ -30,7 +30,7 @@ public:
     virtual ~CjThermalLevelCallback();
     void UpdateCallback(int64_t id);
     void ReleaseCallback();
-    bool OnThermalLevelChanged(ThermalLevel level) override;
+    bool OnAsyncThermalLevelChanged(ThermalLevel level) override;
 
 private:
     std::function<void(int32_t)> callbackFunc_ {nullptr};

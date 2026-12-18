@@ -141,6 +141,11 @@ bool ThermalMgrInterfaceTest::ThermalLevelTest1Callback::OnThermalLevelChanged(T
     return true;
 }
 
+bool ThermalMgrInterfaceTest::ThermalLevelTest1Callback::OnAsyncThermalLevelChanged(ThermalLevel level)
+{
+    return OnThermalLevelChanged(level);
+}
+
 bool ThermalMgrInterfaceTest::ThermalLevelTest2Callback::OnThermalLevelChanged(ThermalLevel level)
 {
     int assertMin = -1;
@@ -152,6 +157,11 @@ bool ThermalMgrInterfaceTest::ThermalLevelTest2Callback::OnThermalLevelChanged(T
     return true;
 }
 
+bool ThermalMgrInterfaceTest::ThermalLevelTest2Callback::OnAsyncThermalLevelChanged(ThermalLevel level)
+{
+    return OnThermalLevelChanged(level);
+}
+
 bool ThermalMgrInterfaceTest::ThermalLevelTest3Callback::OnThermalLevelChanged(ThermalLevel level)
 {
     int assertMin = -1;
@@ -161,6 +171,11 @@ bool ThermalMgrInterfaceTest::ThermalLevelTest3Callback::OnThermalLevelChanged(T
     EXPECT_EQ(true, levelValue >= assertMin && levelValue <= assertMax) << "Test Failed";
     Notify();
     return true;
+}
+
+bool ThermalMgrInterfaceTest::ThermalLevelTest3Callback::OnAsyncThermalLevelChanged(ThermalLevel level)
+{
+    return OnThermalLevelChanged(level);
 }
 
 bool ThermalMgrInterfaceTest::ThermalLevelTest4Callback::OnThermalLevelChanged(ThermalLevel level)
@@ -175,6 +190,11 @@ bool ThermalMgrInterfaceTest::ThermalLevelTest4Callback::OnThermalLevelChanged(T
     return true;
 }
 
+bool ThermalMgrInterfaceTest::ThermalLevelTest4Callback::OnAsyncThermalLevelChanged(ThermalLevel level)
+{
+    return OnThermalLevelChanged(level);
+}
+
 bool ThermalMgrInterfaceTest::ThermalLevelTest5Callback::OnThermalLevelChanged(ThermalLevel level)
 {
     int assertMin = -1;
@@ -185,6 +205,11 @@ bool ThermalMgrInterfaceTest::ThermalLevelTest5Callback::OnThermalLevelChanged(T
     g_levelCallBack5 = true;
     g_callbackCV.notify_one();
     return true;
+}
+
+bool ThermalMgrInterfaceTest::ThermalLevelTest5Callback::OnAsyncThermalLevelChanged(ThermalLevel level)
+{
+    return OnThermalLevelChanged(level);
 }
 
 namespace {

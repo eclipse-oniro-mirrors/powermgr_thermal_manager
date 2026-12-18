@@ -37,7 +37,7 @@ void CjThermalLevelCallback::ReleaseCallback()
     callbackFunc_ = nullptr;
 }
 
-bool CjThermalLevelCallback::OnThermalLevelChanged(ThermalLevel level)
+bool CjThermalLevelCallback::OnAsyncThermalLevelChanged(ThermalLevel level)
 {
     if (callbackFunc_) {
         callbackFunc_(static_cast<int32_t>(level));
@@ -61,7 +61,7 @@ int32_t CjThermalManager::GetThermalLevel()
 void CjThermalManager::SubscribeThermalLevel(int64_t id)
 {
     thermalLevelCallback_->UpdateCallback(id);
-    thermalMgrClient_.SubscribeThermalLevelCallback(thermalLevelCallback_);
+    thermalMgrClient_.SubscribeThermalLevelCallback(thermalLevelCallback_, false);
 }
 
 void CjThermalManager::UnSubscribeThermalLevel(int64_t id)

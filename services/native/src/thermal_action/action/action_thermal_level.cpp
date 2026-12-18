@@ -197,9 +197,13 @@ void ActionThermalLevel::NotifyThermalLevelChanged(int32_t level)
         listener->OnAsyncThermalLevelChanged(static_cast<ThermalLevel>(level));
     }
     auto syncThermalLevelListeners = GetThermalLevelListeners(true);
-    for (auto& listener : syncThermalLevelListeners) {
-        listener->OnThermalLevelChanged(static_cast<ThermalLevel>(level));
-    }
+    // Dispatch sync callbacks via FFRT to avoid blocking the caller's lock chain
+    FFRTTask syncTask = [syncThermalLevelListeners, level]() {
+        for (auto& listener : syncThermalLevelListeners) {
+            listener->OnThermalLevelChanged(static_cast<ThermalLevel>(level));
+        }
+    };
+    FFRTUtils::SubmitTask(syncTask);
 }
 
 bool ActionThermalLevel::PublishLevelChangedEvents(ThermalCommonEventCode code, int32_t level)
