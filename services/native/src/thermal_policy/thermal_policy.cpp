@@ -25,6 +25,9 @@
 #include "securec.h"
 #include "ffrt_utils.h"
 #include "string_operation.h"
+#ifdef THERMAL_POWER_LINKAGE_ENABLE
+#include "linkage_manager.h"
+#endif
 
 using namespace OHOS::AppExecFwk;
 namespace OHOS {
@@ -93,9 +96,29 @@ void ThermalPolicy::RegisterObserver()
 
 void ThermalPolicy::LevelDecision()
 {
+    const TypeTempMap* levelTempMap = &typeTempMap_;
+#ifdef THERMAL_POWER_LINKAGE_ENABLE
+    // SR-07 IR-04: shift the temperature seen by the level decision by the current power mode's
+    // threshold offset. A positive offset (performance) makes the device read cooler, raising the
+    // alarm line; a negative one (power save) reads hotter, protecting earlier. Only a copy is
+    // offset, so reported temperatures, dump and snapshot keep the real measured values.
+    // SR-10 AR-32: a failed fan adds an equivalent temperature rise of one hysteresis band, which
+    // lowers the alarm line by one level - the fan is treated as already at its highest gear.
+    TypeTempMap offsetTempMap;
+    const int32_t modeOffset = LinkageManager::GetInstance().GetModeThresholdOffset();
+    const int32_t fanComp = LinkageManager::GetInstance().GetFanCompensationTempMilli();
+    if (modeOffset != 0 || fanComp != 0) {
+        offsetTempMap = typeTempMap_;
+        for (auto& item : offsetTempMap) {
+            item.second -= modeOffset;
+            item.second += fanComp;
+        }
+        levelTempMap = &offsetTempMap;
+    }
+#endif
     for (auto cluster = sensorClusterMap_.begin(); cluster != sensorClusterMap_.end(); cluster++) {
         THERMAL_HILOGD(COMP_SVC, "update [%{public}s] level", cluster->first.c_str());
-        cluster->second->UpdateThermalLevel(typeTempMap_);
+        cluster->second->UpdateThermalLevel(*levelTempMap);
         uint32_t level = cluster->second->GetCurrentLevel();
         clusterLevelMap_[cluster->first] = level;
     }

@@ -38,6 +38,9 @@
 #include "thermal_common.h"
 #include "thermal_mgr_dumper.h"
 #include "thermal_xcollie.h"
+#ifdef THERMAL_POWER_LINKAGE_ENABLE
+#include "linkage_manager.h"
+#endif
 #include "xcollie/watchdog.h"
 
 namespace OHOS {
@@ -106,6 +109,11 @@ void ThermalService::OnStart()
     AddSystemAbilityListener(COMMON_EVENT_SERVICE_ID);
     AddSystemAbilityListener(SOC_PERF_SERVICE_SA_ID);
     AddSystemAbilityListener(POWER_MANAGER_BATT_SERVICE_ID);
+#ifdef THERMAL_POWER_LINKAGE_ENABLE
+    // The power manager service may come up after thermal. Listening for it lets the linkage finish
+    // its callback registration as soon as power appears, instead of waiting for the retry timer.
+    AddSystemAbilityListener(POWER_MANAGER_SERVICE_ID);
+#endif
     if (!Publish(ThermalService::GetInstance())) {
         THERMAL_HILOGE(COMP_SVC, "OnStart register to system ability manager failed.");
         return;
@@ -152,6 +160,10 @@ void ThermalService::OnAddSystemAbility(int32_t systemAbilityId, const std::stri
         }
         csc->InitChargeState();
 #endif
+#ifdef THERMAL_POWER_LINKAGE_ENABLE
+    } else if (systemAbilityId == POWER_MANAGER_SERVICE_ID) {
+        LinkageManager::GetInstance().OnPowerServiceAdded();
+#endif
     } else if (systemAbilityId == DEVICE_SERVICE_MANAGER_SA_ID) {
         if (isHdiRemove_.load()) {
             RegisterHdiStatusListener();
@@ -170,6 +182,12 @@ void ThermalService::OnRemoveSystemAbility(int32_t systemAbilityId, const std::s
         thermalInterface_ = nullptr;
         isHdiRemove_.store(true, std::memory_order_relaxed);
     }
+#ifdef THERMAL_POWER_LINKAGE_ENABLE
+    if (systemAbilityId == POWER_MANAGER_SERVICE_ID) {
+        // The power callbacks are now dead. Mark them stale so a restart re-registers them.
+        LinkageManager::GetInstance().OnPowerServiceRemoved();
+    }
+#endif
 }
 
 #ifdef HAS_THERMAL_AIRPLANE_MANAGER_PART
@@ -216,6 +234,15 @@ bool ThermalService::Init()
     if (!InitModules()) {
         return false;
     }
+#ifdef THERMAL_POWER_LINKAGE_ENABLE
+    // Linkage is strictly additive. A failure here must NEVER fail Init: Init failing makes OnStart
+    // skip Publish, which would take down the other system abilities living in this process (power,
+    // battery, display). The config nodes are parsed inside InitModules above, so the linkage config
+    // is already available at this point.
+    if (!LinkageManager::GetInstance().Init()) {
+        THERMAL_HILOGE(COMP_SVC, "linkage init failed, thermal continues without linkage");
+    }
+#endif
     RegisterHdiStatusListener();
     THERMAL_HILOGD(COMP_SVC, "Init success");
     return true;
@@ -429,6 +456,11 @@ void ThermalService::OnStop()
     }
     ready_ = false;
     isBootCompleted_ = false;
+#ifdef THERMAL_POWER_LINKAGE_ENABLE
+    // Stop linkage BEFORE tearing down the HDI interface: the worker pulls temperature through it.
+    LinkageManager::GetInstance().Shutdown();
+    RemoveSystemAbilityListener(POWER_MANAGER_SERVICE_ID);
+#endif
     RemoveSystemAbilityListener(COMMON_EVENT_SERVICE_ID);
     {
         std::lock_guard lock(interfaceMutex_);
@@ -614,6 +646,16 @@ int32_t ThermalService::UpdateThermalState(const std::string& tag, const std::st
     return ERR_OK;
 }
 
+#ifdef THERMAL_POWER_LINKAGE_ENABLE
+void ThermalService::ReevaluatePolicyForModeChange()
+{
+    std::lock_guard<std::mutex> lock(mutex_);
+    if (policy_ != nullptr) {
+        policy_->ExecutePolicy();
+    }
+}
+#endif
+
 void ThermalService::RegisterHdiStatusListener()
 {
     THERMAL_HILOGD(COMP_SVC, "Enter");
@@ -748,6 +790,14 @@ int32_t ThermalService::HandleFanCallbackEvent(const HdfThermalCallbackInfo& eve
     }
 
     fanFaultDetect_->OnFanSensorInfoChanged(report);
+#ifdef THERMAL_POWER_LINKAGE_ENABLE
+    // SR-10 AR-31: feed the readback verification with the measured rpm. The existing fault detect
+    // above keeps its own threshold logic untouched; this is a parallel consumer, pure memory.
+    auto fanIter = report.find("fan");
+    if (fanIter != report.end()) {
+        LinkageManager::GetInstance().OnFanRpm(fanIter->second);
+    }
+#endif
     return ERR_OK;
 }
 

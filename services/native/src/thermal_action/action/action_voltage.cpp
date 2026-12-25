@@ -24,6 +24,9 @@
 #include "file_operation.h"
 #include "securec.h"
 #include "constants.h"
+#if defined(THERMAL_POWER_LINKAGE_ENABLE) && defined(DRIVERS_INTERFACE_BATTERY_ENABLE)
+#include "charge_arbiter.h"
+#endif
 
 namespace OHOS {
 namespace PowerMgr {
@@ -102,7 +105,9 @@ void ActionVoltage::ResetActionValue()
 
 uint32_t ActionVoltage::GetActionValue()
 {
-    uint32_t value = FALLBACK_VALUE_UINT_ZERO;
+    // No active claim means "not intervene" (-1), not 0: limiting voltage to 0 also causes
+    // abnormal charging behaviour (design doc 4.10.4).
+    uint32_t value = FALLBACK_VALUE_UINT_NOT_INTERVENE;
     if (!valueList_.empty()) {
         if (isStrict_) {
             value = *min_element(valueList_.begin(), valueList_.end());
@@ -115,6 +120,13 @@ uint32_t ActionVoltage::GetActionValue()
 
 int32_t ActionVoltage::SetVoltage(int32_t voltage)
 {
+#if defined(THERMAL_POWER_LINKAGE_ENABLE) && defined(DRIVERS_INTERFACE_BATTERY_ENABLE)
+    // SR-09a: register the claim only. The single hardware write is ChargeArbiter::Submit, which
+    // carries current AND voltage in one SetChargingLimit call. THERMAL is the legacy action path's
+    // source, kept distinct from THERMAL_LINKAGE so both merge by strictness (AR-23).
+    ChargeArbiter::GetInstance().SetVoltage(protocol_, voltage, LinkageSource::THERMAL, 0);
+    return ERR_OK;
+#else
 #ifdef DRIVERS_INTERFACE_BATTERY_ENABLE
     sptr<IBatteryInterface> iBatteryInterface = IBatteryInterface::Get();
     if (iBatteryInterface == nullptr) {
@@ -128,25 +140,36 @@ int32_t ActionVoltage::SetVoltage(int32_t voltage)
     chargeLimitList_.push_back(chargingLimit);
 #endif
     return ERR_OK;
+#endif
 }
 
 void ActionVoltage::ExecuteVoltageLimit()
 {
+#if defined(THERMAL_POWER_LINKAGE_ENABLE) && defined(DRIVERS_INTERFACE_BATTERY_ENABLE)
+    // Same single exit as ActionCharger::ExecuteCurrentLimit. ThermalPolicy calls that one first, so
+    // by the time this runs the effective values are already submitted and Submit skips the write.
+    // Keeping the call here means the voltage path still works if the charger action is absent.
+    ChargeArbiter::GetInstance().Submit();
+#else
 #ifdef DRIVERS_INTERFACE_BATTERY_ENABLE
     if (chargeLimitList_.empty()) {
         return;
     }
+    // Empty the static list unconditionally, including every failure path, so limits never
+    // accumulate across policy rounds (design doc 4.10.4 / AR-28, TC-25).
+    std::vector<ChargingLimit> limits;
+    limits.swap(chargeLimitList_);
+
     sptr<IBatteryInterface> iBatteryInterface = IBatteryInterface::Get();
     if (iBatteryInterface == nullptr) {
         THERMAL_HILOGE(COMP_SVC, "iBatteryInterface_ is nullptr");
         return;
     }
-    int32_t result = iBatteryInterface->SetChargingLimit(chargeLimitList_);
+    int32_t result = iBatteryInterface->SetChargingLimit(limits);
     if (result != ERR_OK) {
         THERMAL_HILOGE(COMP_SVC, "failed to set charge limit");
-        return;
     }
-    chargeLimitList_.clear();
+#endif
 #endif
 }
 

@@ -42,6 +42,17 @@ config("module_application_config") {
   ]
 }
 
+config("module_linkage_config") {
+  visibility = [ ":*" ]
+  include_dirs = [
+    "include",
+    "${utils_path}/native/include",
+    "${thermal_manager_path}/services/native/include/power_linkage",
+    "${thermal_manager_path}/services/native/include/thermal_policy",
+    "${thermal_inner_api}/native/include",
+  ]
+}
+
 deps_ex = [
   "ability_base:base",
   "ability_base:want",
@@ -1261,6 +1272,99 @@ ohos_unittest("ThermalHookMgrTest") {
   external_deps = deps_ex
 }
 
+# Linkage pure logic tests. The modules below carry no service dependency, so they are compiled
+# straight into the test binary the same way ThermalApplicationTest compiles the protector sources.
+# That keeps the arbitration invariants testable without pulling in the whole thermal SA.
+# linkage_worker.cpp reads the thermal service through the small LinkageWorkerIo seam; the unit
+# test binary supplies controlled definitions of that seam instead of linking the service.
+if (thermal_manager_power_linkage_enable) {
+  ohos_unittest("ThermalLinkageTest") {
+    sanitize = {
+      cfi = true
+      cfi_cross_dso = true
+      debug = false
+    }
+
+    module_out_path = module_output_path
+
+    sources = [
+      "${thermal_manager_path}/services/native/src/power_linkage/anti_loop_guard.cpp",
+      "${thermal_manager_path}/services/native/src/power_linkage/arbiter_core.cpp",
+      "${thermal_manager_path}/services/native/src/power_linkage/charge_arbiter.cpp",
+      "${thermal_manager_path}/services/native/src/power_linkage/fan_speed_arbiter.cpp",
+      "${thermal_manager_path}/services/native/src/power_linkage/perf_cap_arbiter.cpp",
+      "${thermal_manager_path}/services/native/src/power_linkage/linkage_claim_registry.cpp",
+      "${thermal_manager_path}/services/native/src/power_linkage/linkage_config.cpp",
+      "${thermal_manager_path}/services/native/src/power_linkage/linkage_event_hub.cpp",
+      "${thermal_manager_path}/services/native/src/power_linkage/linkage_event_subscriber.cpp",
+      "${thermal_manager_path}/services/native/src/power_linkage/linkage_state_store.cpp",
+      "${thermal_manager_path}/services/native/src/power_linkage/linkage_types.cpp",
+      "${thermal_manager_path}/services/native/src/power_linkage/linkage_validator.cpp",
+      "${thermal_manager_path}/services/native/src/power_linkage/linkage_worker.cpp",
+      "src/linkage_core_test.cpp",
+      "src/linkage_state_store_test.cpp",
+      "src/linkage_worker_test.cpp",
+    ]
+
+    configs = [
+      "${utils_path}:utils_config",
+      ":module_linkage_config",
+      "${utils_path}:coverage_flags",
+    ]
+
+    deps = [ "${utils_path}:thermal_utils" ]
+
+    external_deps = deps_ex
+    defines += [
+      "THERMAL_GTEST",
+      "THERMAL_POWER_LINKAGE_ENABLE",
+    ]
+  }
+
+  # Integration tests for the existing thermal entry points modified by the linkage feature. They
+  # link the real thermalservice so the production branches under THERMAL_POWER_LINKAGE_ENABLE are
+  # exercised (actions, policy level decision, config parser fault tolerance and dump options).
+  ohos_unittest("ThermalLinkageIntegrationTest") {
+    sanitize = {
+      cfi = true
+      cfi_cross_dso = true
+      debug = false
+    }
+
+    module_out_path = module_output_path
+
+    sources = [ "src/linkage_integration_test.cpp" ]
+
+    configs = [
+      "${utils_path}:utils_config",
+      ":module_private_config",
+      "${utils_path}:coverage_flags",
+    ]
+
+    defines += [ "THERMAL_GTEST" ]
+
+    deps = [
+      "${thermal_inner_api}:thermalsrv_client",
+      "${thermal_manager_path}/services:thermalservice",
+      "${thermal_service_zidl}:thermalmgr_proxy",
+      "${thermal_service_zidl}:thermalmgr_stub",
+    ]
+
+    external_deps = deps_ex
+
+    if (has_thermal_airplane_manager_part) {
+      defines += [ "HAS_THERMAL_AIRPLANE_MANAGER_PART" ]
+      external_deps += [ "netmanager_base:net_conn_manager_if" ]
+    }
+
+    if (defined(global_parts_info) &&
+        defined(global_parts_info.hdf_drivers_interface_battery)) {
+      defines += [ "DRIVERS_INTERFACE_BATTERY_ENABLE" ]
+      external_deps += [ "drivers_interface_battery:libbattery_proxy_2.0" ]
+    }
+  }
+}
+
 group("unittest") {
   testonly = true
   deps = [
@@ -1292,4 +1396,10 @@ group("unittest") {
     ":ThermalUtilsTest",
     ":ThermalHookMgrTest",
   ]
+  if (thermal_manager_power_linkage_enable) {
+    deps += [
+      ":ThermalLinkageIntegrationTest",
+      ":ThermalLinkageTest",
+    ]
+  }
 }

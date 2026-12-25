@@ -24,6 +24,9 @@
 #ifdef DRIVERS_INTERFACE_BATTERY_ENABLE
 #include "v2_0/ibattery_interface.h"
 #endif
+#if defined(THERMAL_POWER_LINKAGE_ENABLE) && defined(DRIVERS_INTERFACE_BATTERY_ENABLE)
+#include "charge_arbiter.h"
+#endif
 
 namespace OHOS {
 namespace PowerMgr {
@@ -101,7 +104,8 @@ void ActionCharger::ResetActionValue()
 
 uint32_t ActionCharger::GetActionValue()
 {
-    uint32_t value = FALLBACK_VALUE_UINT_ZERO;
+    // No active claim means "not intervene" (-1), not 0: the driver reads 0 as cut-off charging.
+    uint32_t value = FALLBACK_VALUE_UINT_NOT_INTERVENE;
     if (!valueList_.empty()) {
         if (isStrict_) {
             value = *min_element(valueList_.begin(), valueList_.end());
@@ -114,6 +118,18 @@ uint32_t ActionCharger::GetActionValue()
 
 int32_t ActionCharger::ChargerRequest(int32_t current)
 {
+#if defined(THERMAL_POWER_LINKAGE_ENABLE) && defined(DRIVERS_INTERFACE_BATTERY_ENABLE)
+    // SR-09a: collapse the two live write exits into one. The current code writes the SAME actuator
+    // twice - SetBatteryCurrent on the thermal HDI here, and SetChargingLimit on the battery HDI in
+    // ExecuteCurrentLimit - so the two could fight each other. With linkage on this only registers a
+    // claim; the single hardware write happens in ChargeArbiter::Submit.
+    // The source is THERMAL (the legacy action path), NOT THERMAL_LINKAGE, so the linkage framework's
+    // own claims merge with this one by strictness instead of overwriting it (AR-23).
+    // Both macros are required: with the battery HDI absent ChargeArbiter cannot write anything, so
+    // the legacy thermal HDI path below must stay in charge or limiting would silently stop working.
+    ChargeArbiter::GetInstance().SetCurrent(protocol_, current, LinkageSource::THERMAL, 0);
+    return ERR_OK;
+#else
 #ifdef DRIVERS_INTERFACE_BATTERY_ENABLE
     ChargingLimit chargingLimit;
     chargingLimit.type = TYPE_CURRENT;
@@ -132,25 +148,38 @@ int32_t ActionCharger::ChargerRequest(int32_t current)
         }
     }
     return ERR_OK;
+#endif
 }
 
 void ActionCharger::ExecuteCurrentLimit()
 {
+#if defined(THERMAL_POWER_LINKAGE_ENABLE) && defined(DRIVERS_INTERFACE_BATTERY_ENABLE)
+    // The one and only hardware write. ChargeArbiter merges every source of every protocol channel
+    // and issues a single SetChargingLimit carrying both current and voltage. ThermalPolicy calls
+    // ActionVoltage::ExecuteVoltageLimit right after this, which then finds nothing changed and
+    // skips, so one policy round still produces exactly one hardware write.
+    ChargeArbiter::GetInstance().Submit();
+#else
 #ifdef DRIVERS_INTERFACE_BATTERY_ENABLE
     if (chargeLimitList_.empty()) {
         return;
     }
+    // Hand over this round's limits and empty the static list unconditionally. The previous code
+    // only cleared on the success path, so limits accumulated across rounds, the vector grew
+    // without bound and stale limits kept taking effect (design doc 4.10.4 / AR-28, TC-25).
+    std::vector<ChargingLimit> limits;
+    limits.swap(chargeLimitList_);
+
     sptr<IBatteryInterface> iBatteryInterface = IBatteryInterface::Get();
     if (iBatteryInterface == nullptr) {
         THERMAL_HILOGE(COMP_SVC, "iBatteryInterface_ is nullptr");
         return;
     }
-    int32_t result = iBatteryInterface->SetChargingLimit(chargeLimitList_);
+    int32_t result = iBatteryInterface->SetChargingLimit(limits);
     if (result != ERR_OK) {
         THERMAL_HILOGE(COMP_SVC, "failed to set charge limit");
-        return;
     }
-    chargeLimitList_.clear();
+#endif
 #endif
 }
 

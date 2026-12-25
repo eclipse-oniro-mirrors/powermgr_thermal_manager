@@ -78,6 +78,12 @@ public:
     int32_t GetThermalInfo() override;
     int32_t SetScene(const std::string& scene) override;
     int32_t UpdateThermalState(const std::string& tag, const std::string& val, bool isImmed = false) override;
+#ifdef THERMAL_POWER_LINKAGE_ENABLE
+    // SR-07 IR-04: re-run the policy right after a power mode change so the threshold offset takes
+    // effect well within the 300ms budget, without waiting for the next temperature sample. Locked
+    // with mutex_ exactly like UpdateThermalState, so it serializes with the sensor report path.
+    void ReevaluatePolicyForModeChange();
+#endif
     bool CreateConfigModule();
     int32_t ShellDump(const std::vector<std::string>& args, uint32_t argc, std::string& dumpShell) override;
 

@@ -20,7 +20,8 @@
     ],
     "features": [
       "thermal_manager_audio_framework_enable",
-      "thermal_manager_enable_thermal_level_fix_cool"
+      "thermal_manager_enable_thermal_level_fix_cool",
+      "thermal_manager_power_linkage_enable"
     ],
     "adapted_system_type": [
       "standard"

@@ -25,6 +25,9 @@
 #include "thermal_service.h"
 #include "thermal_common.h"
 #include "ffrt_utils.h"
+#ifdef THERMAL_POWER_LINKAGE_ENABLE
+#include "linkage_manager.h"
+#endif
 
 using namespace OHOS::AAFwk;
 using namespace OHOS::EventFwk;
@@ -91,6 +94,12 @@ void ActionThermalLevel::ExecuteInner()
         THERMAL_HILOGI(COMP_SVC, "new lvl:%{public}d,old lvl:%{public}d", value, lastValue_);
         lastValue_ = value;
         LevelRequest(value);
+#ifdef THERMAL_POWER_LINKAGE_ENABLE
+        // Feed the arbitrated external level to the power linkage so charging limits track runtime
+        // level changes, not only wakeup/battery events. Enqueue only (AR-02); the worker arbitrates
+        // and submits, and an in-flight temperature spike still owns the verdict there.
+        LinkageManager::GetInstance().PostThermalLevel(value);
+#endif
         tms->GetObserver()->SetDecisionValue(actionName_, std::to_string(value));
         THERMAL_HILOGD(COMP_SVC, "action execute: {%{public}s = %{public}u}", actionName_.c_str(), lastValue_);
     }
