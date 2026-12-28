@@ -501,7 +501,11 @@ int32_t ThermalService::SubscribeThermalLevelCallback(const sptr<IThermalLevelCa
     ThermalXCollie thermalXCollie("ThermalService::SubscribeThermalLevelCallback", false);
     auto uid = IPCSkeleton::GetCallingAppUid();
     THERMAL_HILOGI(COMP_SVC, "ScbLevelCb uid=%{public}d, isSync:%{public}d", uid, isSync);
-    actionMgr_->SubscribeThermalLevelCallback(callback, isSync);
+    if (Permission::IsHap()) {
+        actionMgr_->SubscribeThermalLevelCallback(callback, false);
+    } else {
+        actionMgr_->SubscribeThermalLevelCallback(callback, isSync);
+    }
     return ERR_OK;
 }
 

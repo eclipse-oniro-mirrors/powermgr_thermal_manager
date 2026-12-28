@@ -84,7 +84,7 @@ HWTEST_F(ThermalListenerTest, ThermalListenerTest001, TestSize.Level0)
     EXPECT_EQ(ret, ERR_OK);
 
     sptr<IThermalLevelCallback> callback = new ThermalMgrListener::ThermalLevelCallback(thermalListener);
-    g_service->SubscribeThermalLevelCallback(callback);
+    g_service->SubscribeThermalLevelCallback(callback, false);
 
     HdfThermalCallbackInfo event;
     ThermalZoneInfo info1;

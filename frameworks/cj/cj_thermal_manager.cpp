@@ -40,7 +40,7 @@ void CjThermalLevelCallback::ReleaseCallback()
     callbackFunc_ = nullptr;
 }
 
-bool CjThermalLevelCallback::OnThermalLevelChanged(ThermalLevel level)
+bool CjThermalLevelCallback::OnAsyncThermalLevelChanged(ThermalLevel level)
 {
     std::function<void(int32_t)> callbackFunc;
     {
@@ -71,7 +71,7 @@ void CjThermalManager::SubscribeThermalLevel(int64_t id)
 {
     std::lock_guard<std::mutex> lock(callbackOpMutex_);
     thermalLevelCallback_->UpdateCallback(id);
-    thermalMgrClient_.SubscribeThermalLevelCallback(thermalLevelCallback_);
+    thermalMgrClient_.SubscribeThermalLevelCallback(thermalLevelCallback_, false);
 }
 
 void CjThermalManager::UnSubscribeThermalLevel(int64_t id)
