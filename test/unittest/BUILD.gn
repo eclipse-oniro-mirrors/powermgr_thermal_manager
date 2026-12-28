@@ -754,6 +754,7 @@ ohos_unittest("ThermalListenerTest") {
 
   sources = [
     "${thermal_manager_path}/test/common/src/thermal_test.cpp",
+    "${thermal_manager_path}/test/unittest/mock/src/mock_permission.cpp",
     "src/thermal_listener_test.cpp",
   ]
 
