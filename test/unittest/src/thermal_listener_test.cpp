@@ -15,6 +15,7 @@
 
 #include "thermal_listener_test.h"
 
+#include "mock_permission.h"
 #include "mock_thermal_mgr_client.h"
 #include "thermal_log.h"
 #include "thermal_mgr_client.h"
@@ -147,5 +148,31 @@ HWTEST_F(ThermalListenerTest, ThermalListenerTest003, TestSize.Level0)
     thermalListener->UnSubscribeLevelEvent();
     EXPECT_EQ(result, true);
     THERMAL_HILOGI(LABEL_TEST, "ThermalListenerTest003 function end!");
+}
+
+/**
+ * @tc.name: ThermalListenerTest004
+ * @tc.desc: test HAP caller sync callback downgrade to async
+ * @tc.type: FUNC
+ */
+HWTEST_F(ThermalListenerTest, ThermalListenerTest004, TestSize.Level0)
+{
+    THERMAL_HILOGI(LABEL_TEST, "ThermalListenerTest004 function start!");
+    auto actionThermalLevel = std::static_pointer_cast<ActionThermalLevel>(
+        g_service->GetActionManagerObj()->GetActionMap().at(THERMAL_LEVEL_NAME));
+    ASSERT_NE(actionThermalLevel, nullptr);
+    sptr<ThermalLevelCallbackStub> callback = new ThermalLevelCallbackStub();
+    ASSERT_NE(callback, nullptr);
+    size_t asyncBefore = actionThermalLevel->GetThermalLevelListeners(false).size();
+    size_t syncBefore = actionThermalLevel->GetThermalLevelListeners(true).size();
+    SetMockIsHap(true);
+    int32_t ret = g_service->SubscribeThermalLevelCallback(callback, true);
+    EXPECT_EQ(ret, ERR_OK);
+    EXPECT_EQ(actionThermalLevel->GetThermalLevelListeners(true).size(), syncBefore);
+    EXPECT_EQ(actionThermalLevel->GetThermalLevelListeners(false).size(), asyncBefore + 1);
+    g_service->UnSubscribeThermalLevelCallback(callback);
+    EXPECT_EQ(actionThermalLevel->GetThermalLevelListeners(false).size(), asyncBefore);
+    SetMockIsHap(false);
+    THERMAL_HILOGI(LABEL_TEST, "ThermalListenerTest004 function end!");
 }
 } // namespace
